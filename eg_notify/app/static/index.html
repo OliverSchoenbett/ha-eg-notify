@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#07070d">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Wiesenweg 6">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.svg">
+<link rel="apple-touch-icon" href="/icon.svg">
+<title>Benachrichtigungen Wiesenweg 6</title>
+<style>
+:root{--void:#07070d;--yellow:#F5E50A;--cyan:#23F0E8;--red:#FF2A4D;--ink:#E9F4F4;--dim:rgba(233,244,244,.62);--panel:rgba(14,18,30,.9);--cut:14px}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;font-family:system-ui,-apple-system,sans-serif;color:var(--ink);background:radial-gradient(ellipse at 70% 0,#1c1030 0,var(--void) 60%);padding:max(20px,env(safe-area-inset-top)) 16px 32px}
+main{max-width:560px;margin:0 auto}
+h1{font-size:1.05rem;letter-spacing:.14em;text-transform:uppercase;margin:0 0 22px;padding:10px 14px;background:var(--panel);border-left:4px solid var(--yellow)}
+h1 b{color:var(--cyan);font-weight:600}
+.card{background:var(--panel);padding:18px;margin-bottom:12px;clip-path:polygon(0 0,100% 0,100% calc(100% - var(--cut)),calc(100% - var(--cut)) 100%,0 100%)}
+.label{font-size:.75rem;letter-spacing:.14em;text-transform:uppercase;color:var(--yellow);margin-bottom:10px}
+p{line-height:1.5;margin:0 0 12px;color:var(--dim)}
+input[type=password]{width:100%;padding:12px;font-size:1rem;background:#0b0e18;color:var(--ink);border:1px solid rgba(35,240,232,.5);margin-bottom:12px}
+button{font:inherit;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:12px 18px;border:0;background:var(--yellow);color:var(--void);cursor:pointer;clip-path:polygon(0 0,100% 0,calc(100% - 10px) 100%,0 100%)}
+button.ghost{background:transparent;color:var(--cyan);border:1px solid var(--cyan);clip-path:none}
+button:disabled{opacity:.4}
+.topic{display:flex;gap:14px;align-items:flex-start;padding:12px 0;border-top:1px solid rgba(233,244,244,.08)}
+.topic:first-of-type{border-top:0}
+.topic input{width:22px;height:22px;accent-color:var(--cyan);margin-top:2px;flex:none}
+.topic b{display:block;margin-bottom:2px}
+.topic span{color:var(--dim);font-size:.9rem}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.msg{min-height:1.3em;font-size:.9rem;color:var(--cyan);margin-top:12px}
+.msg.err{color:var(--red)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Wiesenweg 6 // <b>Benachrichtigungen</b></h1>
+
+<section class="card" id="ios" hidden>
+<div class="label">Zuerst auf den Home-Bildschirm</div>
+<p>Auf dem iPhone kommen Benachrichtigungen nur an, wenn diese Seite als App installiert ist: unten auf <b>Teilen</b> tippen, dann <b>Zum Home-Bildschirm</b>. Danach die Seite über das neue Symbol öffnen.</p>
+</section>
+
+<section class="card" id="login" hidden>
+<div class="label">Anmelden</div>
+<form id="loginForm">
+<input type="password" id="pw" autocomplete="current-password" placeholder="Passwort" required>
+<button type="submit">Anmelden</button>
+</form>
+<div class="msg" id="loginMsg"></div>
+</section>
+
+<section class="card" id="app" hidden>
+<div class="label">Worüber möchtest du informiert werden?</div>
+<div id="topics"></div>
+<div class="row">
+<button id="save">Speichern</button>
+<button class="ghost" id="test" hidden>Test senden</button>
+</div>
+<div class="msg" id="msg"></div>
+</section>
+
+<section class="card" id="unsupported" hidden>
+<div class="label">Nicht unterstützt</div>
+<p>Dieser Browser kann keine Push-Benachrichtigungen empfangen. Probier es mit Chrome, Firefox, Edge oder Safari (iPhone: als App installiert).</p>
+</section>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const show = (id, on = true) => { $(id).hidden = !on; };
+  const msg = (t, err) => { $("msg").textContent = t; $("msg").classList.toggle("err", !!err); };
+  const api = (url, body) => fetch(url, { method: body ? "POST" : "GET", credentials: "same-origin",
+    headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+  const supported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  let state = null, reg = null, sub = null;
+
+  const b64 = s => { const p = "=".repeat((4 - s.length % 4) % 4);
+    const raw = atob((s + p).replace(/-/g, "+").replace(/_/g, "/"));
+    return Uint8Array.from(raw, c => c.charCodeAt(0)); };
+
+  async function load() {
+    const r = await api("/api/state");
+    if (r.status === 401) { show("login"); show("app", false); return; }
+    state = await r.json();
+    show("login", false);
+    if (ios && !standalone) { show("ios"); }
+    if (!supported) { show("unsupported"); return; }
+    show("app");
+    reg = await navigator.serviceWorker.register("/sw.js");
+    sub = await reg.pushManager.getSubscription();
+    let active = [];
+    if (sub) { active = (await (await api("/api/topics", { endpoint: sub.endpoint })).json()).topics; }
+    $("topics").innerHTML = state.topics.map(t =>
+      `<label class="topic"><input type="checkbox" value="${t.id}" ${active.includes(t.id) ? "checked" : ""}><div><b>${t.name}</b><span>${t.desc}</span></div></label>`).join("");
+    show("test", active.length > 0);
+    if (Notification.permission === "denied") msg("Benachrichtigungen sind für diese Seite blockiert. Bitte in den Browser-Einstellungen erlauben.", true);
+  }
+
+  $("loginForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const r = await api("/api/login", { password: $("pw").value });
+    if (r.ok) { $("pw").value = ""; $("loginMsg").textContent = ""; load(); }
+    else { $("loginMsg").textContent = "Passwort falsch."; $("loginMsg").classList.add("err"); }
+  });
+
+  $("save").addEventListener("click", async () => {
+    const topics = [...document.querySelectorAll("#topics input:checked")].map(i => i.value);
+    $("save").disabled = true;
+    try {
+      if (topics.length) {
+        if (await Notification.requestPermission() !== "granted") { msg("Ohne Erlaubnis keine Benachrichtigungen.", true); return; }
+        sub = sub || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(state.vapid) });
+      }
+      if (!sub) { msg("Nichts abonniert."); return; }
+      const r = await api("/api/subscription", { sub: sub.toJSON(), topics });
+      if (!r.ok) throw new Error(r.status);
+      if (!topics.length) { await sub.unsubscribe(); sub = null; msg("Alle Benachrichtigungen abbestellt."); }
+      else msg("Gespeichert. Dieses Gerät bekommt jetzt Benachrichtigungen.");
+      show("test", topics.length > 0);
+    } catch (err) { msg("Speichern fehlgeschlagen (" + err.message + ").", true); }
+    finally { $("save").disabled = false; }
+  });
+
+  $("test").addEventListener("click", async () => {
+    if (!sub) return;
+    const r = await api("/api/test", { endpoint: sub.endpoint });
+    msg(r.ok ? "Testnachricht verschickt." : "Test fehlgeschlagen. Bitte neu speichern.", !r.ok);
+  });
+
+  load().catch(e => msg("Fehler beim Laden: " + e.message, true));
+})();
+</script>
+</body>
+</html>

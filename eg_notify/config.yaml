@@ -1,0 +1,17 @@
+name: EG Notifications
+version: "0.1.0"
+slug: eg_notify
+description: Web push notifications for the ground-floor flat (subscribe page + MQTT notify/eg/#)
+arch:
+  - aarch64
+  - amd64
+  - armv7
+init: false
+startup: application
+boot: auto
+services:
+  - mqtt:need
+options:
+  password: ""
+schema:
+  password: password
