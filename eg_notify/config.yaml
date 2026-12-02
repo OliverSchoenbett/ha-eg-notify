@@ -1,5 +1,5 @@
 name: EG Notifications
-version: "0.1.0"
+version: "0.1.1"
 slug: eg_notify
 description: Web push notifications for the ground-floor flat (subscribe page + MQTT notify/eg/#)
 arch:
