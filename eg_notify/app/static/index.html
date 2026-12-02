@@ -90,7 +90,7 @@ button:disabled{opacity:.4}
     if (r.status === 401) { show("login"); show("app", false); return; }
     state = await r.json();
     show("login", false);
-    if (ios && !standalone) { show("ios"); }
+    if (ios && !standalone) { show("ios"); return; }
     if (!supported) { show("unsupported"); return; }
     show("app");
     reg = await navigator.serviceWorker.register("/sw.js");
